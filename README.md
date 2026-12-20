@@ -209,7 +209,7 @@ agent_cli: "agy"
 
 Install and authenticate [Antigravity CLI](https://antigravity.google/docs/cli/headless) (`agy` / `agy login`) first, and choose an available model slug from `agy models` (the default Copilot model ID is not an Antigravity CLI model slug). Ralph passes `--dangerously-skip-permissions` so iterations run unattended — only use this in a trusted working directory. Each iteration starts a new process and stateless session without `--continue`, `-c`, or `--conversation`. Ralph does not store Google or provider credentials in its configuration.
 
-The same config, `SPECKIT_RALPH_AGENT_CLI`, and `--agent-cli`/`-AgentCli` overrides accept `agy` or a path to an executable named `agy`, `agy.exe`, `agy.cmd`, or `agy.bat` (case-insensitive).
+The same config, `SPECKIT_RALPH_AGENT_CLI`, and `--agent-cli`/`-AgentCli` overrides accept `agy` or a path to a native `agy` or `agy.exe` executable (case-insensitive). Windows `.cmd`/`.bat` batch launchers are not supported for `agy` because the full multiline iteration prompt is passed via `-p`.
 
 ### Configuration Precedence
 
