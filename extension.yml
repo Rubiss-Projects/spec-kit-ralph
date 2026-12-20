@@ -20,6 +20,8 @@ requires:
       required: false
     - name: "opencode"
       required: false
+    - name: "agy"
+      required: false
     - name: "git"
       required: true
 
@@ -54,6 +56,7 @@ tags:
   - "codex"
   - "claude"
   - "opencode"
+  - "agy"
 
 defaults:
   model: "claude-sonnet-4.6"

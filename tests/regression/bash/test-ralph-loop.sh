@@ -135,6 +135,7 @@ extract_functions() {
     # Extract invoke_claude_iteration
     sed -n '/^invoke_claude_iteration()/,/^}/p' "$SOURCE_SCRIPT"
     sed -n '/^invoke_opencode_iteration()/,/^}/p' "$SOURCE_SCRIPT"
+    sed -n '/^invoke_agy_iteration()/,/^}/p' "$SOURCE_SCRIPT"
     sed -n '/^invoke_agent_iteration()/,/^}/p' "$SOURCE_SCRIPT"
     # Extract test_completion_signal
     sed -n '/^test_completion_signal()/,/^}/p' "$SOURCE_SCRIPT"
@@ -1268,6 +1269,12 @@ assert_eq "detects mixed-case opencode exe" "opencode" "$(get_agent_cli_kind 'C:
 assert_eq "detects opencode cmd" "opencode" "$(get_agent_cli_kind 'C:\Tools\opencode.cmd')"
 assert_eq "detects opencode bat" "opencode" "$(get_agent_cli_kind 'C:\Tools\opencode.bat')"
 assert_eq "rejects similarly named wrapper" "unsupported" "$(get_agent_cli_kind "opencode-wrapper")"
+assert_eq "detects agy" "agy" "$(get_agent_cli_kind "agy")"
+assert_eq "detects agy path with spaces" "agy" "$(get_agent_cli_kind "/opt/Agent Tools/agy")"
+assert_eq "detects mixed-case agy exe" "agy" "$(get_agent_cli_kind 'C:\Agent Tools\AGY.EXE')"
+assert_eq "detects agy cmd" "agy" "$(get_agent_cli_kind 'C:\Tools\agy.cmd')"
+assert_eq "detects agy bat" "agy" "$(get_agent_cli_kind 'C:\Tools\agy.bat')"
+assert_eq "rejects similarly named agy wrapper" "unsupported" "$(get_agent_cli_kind "agy-wrapper")"
 assert_eq "rejects unsupported cli" "unsupported" "$(get_agent_cli_kind "my-custom-cli")"
 
 #endregion
@@ -1615,6 +1622,85 @@ assert_true "OpenCode failure output survives in full loop" grep -q 'fake OpenCo
 assert_eq "failed OpenCode completion does not advance tasks" "1" "$(get_incomplete_task_count "$TMP_OPENCODE_SPEC/tasks.md")"
 unset RALPH_TEST_ARGS RALPH_TEST_STDIN RALPH_TEST_CALLS RALPH_TEST_EXIT
 rm -rf "$TMP_OPENCODE_ROOT"
+
+#endregion
+
+#region Tests: Antigravity CLI (agy) dispatch and lifecycle
+
+section "Antigravity CLI (agy) dispatch and lifecycle"
+TMP_AGY_ROOT=$(mktemp -d)
+TMP_AGY_DIR="$TMP_AGY_ROOT/agent tools"
+mkdir -p "$TMP_AGY_DIR"
+AGENT_CLI="$TMP_AGY_DIR/agy"
+cat > "$AGENT_CLI" << 'FAKEAGY'
+#!/usr/bin/env bash
+printf '%s\n' "$#" > "$RALPH_TEST_ARGC"
+printf '%s' "${2:-}" > "$RALPH_TEST_PROMPT"
+printf '%s\n' "${1:-}" "${3:-}" "${4:-}" "${5:-}" > "$RALPH_TEST_FLAGS"
+pwd > "$RALPH_TEST_CWD"
+printf '%s\n' invoked >> "$RALPH_TEST_CALLS"
+printf '%s\n' 'fake AGY stdout'
+printf '%s\n' 'fake AGY stderr' >&2
+if [[ "${RALPH_TEST_EXIT:-0}" == 0 ]]; then
+    printf '%s' '<promise>COMPLETE</promise>'
+fi
+exit "${RALPH_TEST_EXIT:-0}"
+FAKEAGY
+chmod +x "$AGENT_CLI"
+export RALPH_TEST_ARGC="$TMP_AGY_ROOT/argc"
+export RALPH_TEST_PROMPT="$TMP_AGY_ROOT/prompt"
+export RALPH_TEST_FLAGS="$TMP_AGY_ROOT/flags"
+export RALPH_TEST_CWD="$TMP_AGY_ROOT/cwd"
+export RALPH_TEST_CALLS="$TMP_AGY_ROOT/calls"
+export RALPH_TEST_EXIT=0
+VERBOSE=false
+ITERATE_COMMAND_PATH="$REPO_ROOT/commands/iterate.md"
+expected_prompt=$(build_iteration_prompt 7)
+original_pwd=$(pwd)
+expected_agy_cwd=$(cd "$TMP_AGY_DIR" && pwd)
+agy_output=$(invoke_agent_iteration "gemini-4-neon-high" 7 "$TMP_AGY_DIR" 2>"$TMP_AGY_ROOT/stream")
+agy_exit=$?
+expected_flags=$(printf '%s\n' -p --model gemini-4-neon-high --dangerously-skip-permissions)
+assert_eq "AGY dispatch succeeds" "0" "$agy_exit"
+assert_eq "AGY passes exact argument count" "5" "$(cat "$RALPH_TEST_ARGC")"
+assert_eq "AGY forwards print, model, and permission flags" "$expected_flags" "$(cat "$RALPH_TEST_FLAGS")"
+assert_eq "AGY forwards complete multiline iteration prompt" "$expected_prompt" "$(cat "$RALPH_TEST_PROMPT")"
+assert_eq "AGY runs in specified working directory" "$expected_agy_cwd" "$(cat "$RALPH_TEST_CWD")"
+assert_eq "AGY restores caller working directory" "$original_pwd" "$(pwd)"
+assert_true "AGY captures stdout" grep -q 'fake AGY stdout' <<< "$agy_output"
+assert_true "AGY captures stderr" grep -q 'fake AGY stderr' <<< "$agy_output"
+assert_true "AGY streams output" grep -q 'fake AGY stdout' "$TMP_AGY_ROOT/stream"
+assert_true "AGY preserves completion without trailing newline" test_completion_signal "$agy_output"
+assert_false "AGY does not reuse sessions or Copilot flags" grep -Eq '^--(continue|conversation|agent|yolo)$|^-c$' "$RALPH_TEST_FLAGS"
+
+RALPH_TEST_EXIT=17
+set +e
+agy_output=$(invoke_agent_iteration "gemini-missing-model" 8 "" 2>/dev/null)
+agy_exit=$?
+set -e
+assert_eq "AGY preserves failed CLI status" "17" "$agy_exit"
+assert_eq "AGY keeps caller directory when work dir is empty" "$original_pwd" "$(cat "$RALPH_TEST_CWD")"
+
+TMP_AGY_SPEC="$TMP_AGY_ROOT/repo/specs/test-feature"
+mkdir -p "$TMP_AGY_SPEC"
+printf '%s\n' '- [ ] T001 Keep working' > "$TMP_AGY_SPEC/tasks.md"
+git -C "$TMP_AGY_ROOT/repo" init -q
+git -C "$TMP_AGY_ROOT/repo" -c user.name=Test -c user.email=test@example.invalid add .
+git -C "$TMP_AGY_ROOT/repo" -c user.name=Test -c user.email=test@example.invalid commit -qm initial
+: > "$RALPH_TEST_CALLS"
+set +e
+agy_loop_output=$(cd "$TMP_AGY_ROOT/repo" && bash "$SOURCE_SCRIPT" --feature-name test-feature --tasks-path "$TMP_AGY_SPEC/tasks.md" --spec-dir "$TMP_AGY_SPEC" --max-iterations 5 --model gemini-4-neon-high --agent-cli "$AGENT_CLI" 2>&1)
+agy_loop_exit=$?
+set -e
+assert_eq "AGY failures stop the full loop" "1" "$agy_loop_exit"
+if [[ $(wc -l < "$RALPH_TEST_CALLS") -ne 3 ]]; then
+    printf '%s\n' "$agy_loop_output"
+fi
+assert_eq "AGY trips circuit breaker after three failed calls" "3" "$(wc -l < "$RALPH_TEST_CALLS" | tr -d ' ')"
+assert_true "AGY failure output survives in full loop" grep -q 'fake AGY stderr' <<< "$agy_loop_output"
+assert_eq "failed AGY completion does not advance tasks" "1" "$(get_incomplete_task_count "$TMP_AGY_SPEC/tasks.md")"
+unset RALPH_TEST_ARGC RALPH_TEST_PROMPT RALPH_TEST_FLAGS RALPH_TEST_CWD RALPH_TEST_CALLS RALPH_TEST_EXIT
+rm -rf "$TMP_AGY_ROOT"
 
 #endregion
 

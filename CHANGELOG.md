@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Added official Antigravity CLI (`agy`) support in both orchestrators, with non-interactive fresh headless iterations, model and prompt forwarding, working-directory handling, streamed output, and the existing failure handling.
+
 ### Fixed
 - Select dependency-ready work across Setup, Foundational, user-story, and final phases, including tasks without story labels. Keep each iteration within one story or one non-story phase and allow validated partial commits in fallback prompts.
 - Stop both orchestrators after three consecutive iterations without validated completed work, independently of agent exit codes. Count unsuccessful subject repairs, retain immediate validation failures, and accept completion with follow-up task additions as progress.

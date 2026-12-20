@@ -1562,6 +1562,12 @@ Assert-Equal "detects mixed-case opencode exe" "opencode" (Get-AgentCliKind -Cli
 Assert-Equal "detects opencode cmd" "opencode" (Get-AgentCliKind -Cli "C:\Tools\opencode.cmd")
 Assert-Equal "detects opencode bat" "opencode" (Get-AgentCliKind -Cli "C:\Tools\opencode.bat")
 Assert-Equal "rejects similarly named wrapper" "unsupported" (Get-AgentCliKind -Cli "opencode-wrapper")
+Assert-Equal "detects agy" "agy" (Get-AgentCliKind -Cli "agy")
+Assert-Equal "detects agy path with spaces" "agy" (Get-AgentCliKind -Cli "/opt/Agent Tools/agy")
+Assert-Equal "detects mixed-case agy exe" "agy" (Get-AgentCliKind -Cli "C:\Agent Tools\AGY.EXE")
+Assert-Equal "detects agy cmd" "agy" (Get-AgentCliKind -Cli "C:\Tools\agy.cmd")
+Assert-Equal "detects agy bat" "agy" (Get-AgentCliKind -Cli "C:\Tools\agy.bat")
+Assert-Equal "rejects similarly named agy wrapper" "unsupported" (Get-AgentCliKind -Cli "agy-wrapper")
 Assert-Equal "rejects unsupported cli" "unsupported" (Get-AgentCliKind -Cli "my-custom-cli")
 
 #endregion
@@ -1799,6 +1805,137 @@ Remove-Item Env:RALPH_TEST_ARGS, Env:RALPH_TEST_STDIN, Env:RALPH_TEST_CALLS, Env
 $expectedOpenCodeRoot = Join-Path ([System.IO.Path]::GetTempPath()) "ralph-opencode-$PID"
 if ([System.IO.Path]::GetFullPath($tmpOpenCodeRoot) -ne [System.IO.Path]::GetFullPath($expectedOpenCodeRoot)) { throw "Unexpected OpenCode test path" }
 Remove-Item -LiteralPath $tmpOpenCodeRoot -Recurse -Force
+
+#endregion
+
+#region Tests: Antigravity CLI (agy) dispatch and lifecycle
+
+Write-Section "Antigravity CLI (agy) dispatch and lifecycle"
+$tmpAgyRoot = Join-Path ([System.IO.Path]::GetTempPath()) "ralph-agy-$PID"
+$tmpAgyDir = Join-Path $tmpAgyRoot "agent tools"
+New-Item -ItemType Directory -Path $tmpAgyDir -Force | Out-Null
+if (($env:OS -eq "Windows_NT") -or ($PSVersionTable.PSEdition -eq "Desktop")) {
+    # Compile a native agy.exe test double on Windows so multiline -p prompts match
+    # real CreateProcess invocation without cmd.exe batch length/newline limits.
+    $fakeAgySource = Join-Path $tmpAgyDir "fake_agy.cs"
+    $fakeAgy = Join-Path $tmpAgyDir "agy.exe"
+    @'
+using System;
+using System.IO;
+using System.Text;
+
+class FakeAgy {
+    static int Main(string[] args) {
+        var utf8NoBom = new UTF8Encoding(false);
+        File.WriteAllText(Environment.GetEnvironmentVariable("RALPH_TEST_ARGC"), args.Length.ToString(), utf8NoBom);
+        File.WriteAllText(Environment.GetEnvironmentVariable("RALPH_TEST_PROMPT"), args.Length > 1 ? args[1] : "", utf8NoBom);
+        var flags = new[] {
+            args.Length > 0 ? args[0] : "",
+            args.Length > 2 ? args[2] : "",
+            args.Length > 3 ? args[3] : "",
+            args.Length > 4 ? args[4] : ""
+        };
+        File.WriteAllLines(Environment.GetEnvironmentVariable("RALPH_TEST_FLAGS"), flags, utf8NoBom);
+        File.WriteAllText(Environment.GetEnvironmentVariable("RALPH_TEST_CWD"), Environment.CurrentDirectory, utf8NoBom);
+        File.AppendAllText(Environment.GetEnvironmentVariable("RALPH_TEST_CALLS"), "invoked\n", utf8NoBom);
+        Console.OutputEncoding = utf8NoBom;
+        Console.Out.WriteLine("fake AGY stdout");
+        Console.Error.WriteLine("fake AGY stderr");
+        var exitCode = int.Parse(Environment.GetEnvironmentVariable("RALPH_TEST_EXIT") ?? "0");
+        if (exitCode == 0) {
+            Console.Out.Write("<promise>COMPLETE</promise>");
+        }
+        return exitCode;
+    }
+}
+'@ | Set-Content -LiteralPath $fakeAgySource -Encoding UTF8
+    $cscPath = Join-Path $env:SystemRoot "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+    $compileOutput = & $cscPath /nologo /out:$fakeAgy $fakeAgySource 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Failed to compile fake agy.exe: $($compileOutput -join "`n")" }
+} else {
+    $fakeAgyScript = Join-Path $tmpAgyDir "fake.ps1"
+    @'
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($env:RALPH_TEST_ARGC, $args.Count.ToString(), $utf8NoBom)
+[System.IO.File]::WriteAllText($env:RALPH_TEST_PROMPT, $(if ($args.Count -gt 1) { $args[1] } else { "" }), $utf8NoBom)
+$flags = @(
+    $(if ($args.Count -gt 0) { $args[0] } else { "" }),
+    $(if ($args.Count -gt 2) { $args[2] } else { "" }),
+    $(if ($args.Count -gt 3) { $args[3] } else { "" }),
+    $(if ($args.Count -gt 4) { $args[4] } else { "" })
+)
+[System.IO.File]::WriteAllLines($env:RALPH_TEST_FLAGS, [string[]]$flags, $utf8NoBom)
+[System.IO.File]::WriteAllText($env:RALPH_TEST_CWD, (Get-Location).Path, $utf8NoBom)
+[System.IO.File]::AppendAllText($env:RALPH_TEST_CALLS, "invoked`n", $utf8NoBom)
+[Console]::Out.WriteLine('fake AGY stdout')
+[Console]::Error.WriteLine('fake AGY stderr')
+if ($env:RALPH_TEST_EXIT -eq '0') { [Console]::Out.Write('<promise>COMPLETE</promise>') }
+exit ([int]$env:RALPH_TEST_EXIT)
+'@ | Set-Content -LiteralPath $fakeAgyScript -Encoding UTF8
+    $fakeAgy = Join-Path $tmpAgyDir "agy"
+    @('#!/usr/bin/env bash', 'exec pwsh -NoLogo -NoProfile -File "$(dirname "$0")/fake.ps1" "$@"') -join "`n" | Set-Content -LiteralPath $fakeAgy -Encoding UTF8
+    & chmod +x $fakeAgy
+}
+$env:RALPH_TEST_ARGC = Join-Path $tmpAgyRoot "argc"
+$env:RALPH_TEST_PROMPT = Join-Path $tmpAgyRoot "prompt"
+$env:RALPH_TEST_FLAGS = Join-Path $tmpAgyRoot "flags"
+$env:RALPH_TEST_CWD = Join-Path $tmpAgyRoot "cwd"
+$env:RALPH_TEST_CALLS = Join-Path $tmpAgyRoot "calls"
+$env:RALPH_TEST_EXIT = "0"
+$script:AgentCli = $fakeAgy
+$script:IterateCommandPath = Join-Path $RepoRoot "commands/iterate.md"
+$expectedPrompt = New-IterationPrompt -Iteration 7 -CommitPolicy $commitPolicy
+$originalEncoding = $OutputEncoding
+$originalConsoleEncoding = [Console]::OutputEncoding
+$originalErrorActionPreference = $ErrorActionPreference
+$originalLocation = (Get-Location).Path
+$result = Invoke-AgentIteration -Model "gemini-4-neon-high" -Iteration 7 -WorkDir $tmpAgyDir
+$actualArgc = [System.IO.File]::ReadAllText($env:RALPH_TEST_ARGC).Trim()
+$actualFlags = [System.IO.File]::ReadAllLines($env:RALPH_TEST_FLAGS)
+$expectedFlags = @("-p", "--model", "gemini-4-neon-high", "--dangerously-skip-permissions")
+Assert-Equal "AGY dispatch succeeds" 0 $result.ExitCode
+Assert-Equal "AGY passes exact argument count" "5" $actualArgc
+Assert-Equal "AGY forwards print, model, and permission flags" ($expectedFlags -join "`n") ($actualFlags -join "`n")
+Assert-Equal "AGY forwards complete multiline iteration prompt" ($expectedPrompt.TrimEnd("`r", "`n")) ([System.IO.File]::ReadAllText($env:RALPH_TEST_PROMPT).TrimEnd("`r", "`n"))
+Assert-Equal "AGY runs in specified working directory" ([System.IO.Path]::GetFullPath($tmpAgyDir)) ([System.IO.Path]::GetFullPath([System.IO.File]::ReadAllText($env:RALPH_TEST_CWD).Trim()))
+Assert-Equal "AGY restores caller working directory" $originalLocation (Get-Location).Path
+Assert-True "AGY captures stdout" ($result.Output -match 'fake AGY stdout')
+Assert-True "AGY captures stderr" ($result.Output -match 'fake AGY stderr')
+Assert-True "AGY preserves completion without trailing newline" (Test-CompletionSignal -Output $result.Output)
+Assert-True "AGY does not reuse sessions or Copilot flags" (-not ($actualFlags -match '^--(continue|conversation|agent|yolo)$|^-c$'))
+Assert-Equal "AGY restores output encoding" $originalEncoding $OutputEncoding
+Assert-Equal "AGY restores console encoding" $originalConsoleEncoding ([Console]::OutputEncoding)
+Assert-Equal "AGY preserves caller error handling" $originalErrorActionPreference $ErrorActionPreference
+$env:RALPH_TEST_EXIT = "17"
+$nativePreference = Get-Variable PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue
+if ($nativePreference) { $savedNativePreference = $nativePreference.Value; $PSNativeCommandUseErrorActionPreference = $true }
+$result = Invoke-AgentIteration -Model "gemini-missing-model" -Iteration 8 -WorkDir ""
+Assert-Equal "AGY preserves failed CLI status" 17 $result.ExitCode
+if ($nativePreference) {
+    Assert-Equal "AGY preserves caller native error handling" $true $PSNativeCommandUseErrorActionPreference
+    $PSNativeCommandUseErrorActionPreference = $savedNativePreference
+}
+Assert-Equal "AGY keeps caller directory when work dir is empty" ([System.IO.Path]::GetFullPath($originalLocation)) ([System.IO.Path]::GetFullPath([System.IO.File]::ReadAllText($env:RALPH_TEST_CWD).Trim()))
+
+$tmpAgyRepo = Join-Path $tmpAgyRoot "repo"
+$tmpAgySpec = Join-Path $tmpAgyRepo "specs/test-feature"
+New-Item -ItemType Directory -Path $tmpAgySpec -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $tmpAgySpec "tasks.md") -Value '- [ ] T001 Keep working' -Encoding UTF8
+Invoke-TestGit -Repository $tmpAgyRepo -Arguments @("init", "-q") | Out-Null
+Invoke-TestGit -Repository $tmpAgyRepo -Arguments @("add", ".") | Out-Null
+Invoke-TestGit -Repository $tmpAgyRepo -Arguments @("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "initial") | Out-Null
+[System.IO.File]::WriteAllText($env:RALPH_TEST_CALLS, "")
+$loopOutput = & pwsh -NoLogo -NoProfile -File $SourceScript -FeatureName test-feature -TasksPath (Join-Path $tmpAgySpec "tasks.md") -SpecDir $tmpAgySpec -MaxIterations 5 -Model gemini-4-neon-high -AgentCli $fakeAgy -WorkingDirectory $tmpAgyRepo 2>&1
+$loopExit = $LASTEXITCODE
+Assert-Equal "AGY failures stop the full loop" 1 $loopExit
+Assert-Equal "AGY trips circuit breaker after three failed calls" 3 ([System.IO.File]::ReadAllLines($env:RALPH_TEST_CALLS).Count)
+Assert-True "AGY failure output survives in full loop" (($loopOutput -join "`n") -match 'fake AGY stderr')
+Assert-Equal "failed AGY completion does not advance tasks" 1 (Get-IncompleteTaskCount -Path (Join-Path $tmpAgySpec "tasks.md"))
+Remove-Item Env:RALPH_TEST_ARGC, Env:RALPH_TEST_PROMPT, Env:RALPH_TEST_FLAGS, Env:RALPH_TEST_CWD, Env:RALPH_TEST_CALLS, Env:RALPH_TEST_EXIT
+# Only remove the fixed test root that was created under the OS temp directory.
+$expectedAgyRoot = Join-Path ([System.IO.Path]::GetTempPath()) "ralph-agy-$PID"
+if ([System.IO.Path]::GetFullPath($tmpAgyRoot) -ne [System.IO.Path]::GetFullPath($expectedAgyRoot)) { throw "Unexpected AGY test path" }
+Remove-Item -LiteralPath $tmpAgyRoot -Recurse -Force
 
 #endregion
 
