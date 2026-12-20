@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-20
+
 ### Added
 - Added official Antigravity CLI (`agy`) support in both orchestrators, with non-interactive fresh headless iterations, model and prompt forwarding, working-directory handling, streamed output, and the existing failure handling.
 
