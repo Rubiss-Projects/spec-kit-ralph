@@ -1134,6 +1134,7 @@ get_agent_cli_kind() {
         codex) echo "codex" ;;
         claude) echo "claude" ;;
         opencode) echo "opencode" ;;
+        agy) echo "agy" ;;
         *) echo "unsupported" ;;
     esac
 }
@@ -1481,6 +1482,58 @@ invoke_opencode_iteration() {
     return "$exit_code"
 }
 
+invoke_agy_iteration() {
+    local model=$1
+    local iteration=$2
+    local work_dir=$3
+
+    # Antigravity CLI has no registered speckit.ralph.iterate agent (that's a Copilot mechanism),
+    # so inline the iterate command text into the prompt. Never pass --continue/-c/--conversation
+    # so every iteration runs in a fresh, stateless headless session.
+    local prompt
+    prompt=$(build_iteration_prompt "$iteration")
+
+    if [[ "$VERBOSE" == "true" ]]; then
+        printf 'DEBUG: AGY iteration %s, model %s, directory %s\n' "$iteration" "$model" "$work_dir" >&2
+    fi
+
+    local original_dir
+    original_dir=$(pwd)
+    local changed_dir=false
+    if [[ -n "$work_dir" && -d "$work_dir" ]]; then
+        cd "$work_dir"
+        changed_dir=true
+        if [[ "$VERBOSE" == "true" ]]; then
+            printf 'DEBUG: Changed to %s\n' "$work_dir" >&2
+        fi
+    fi
+
+    printf '\n--- Antigravity Agent Output ---\n' >&2
+    local output_file
+    output_file=$(mktemp)
+    set +e
+    "$AGENT_CLI" -p "$prompt" --model "$model" --dangerously-skip-permissions 2>&1 | while IFS= read -r line || [[ -n "$line" ]]; do
+        printf '%s\n' "$line" >&2
+        printf '%s\n' "$line" >> "$output_file"
+    done
+    local pipeline_status=("${PIPESTATUS[@]}")
+    local exit_code=${pipeline_status[0]}
+    set -e
+    printf '%s\n\n' '--- End Agent Output ---' >&2
+
+    if [[ "$changed_dir" == "true" ]]; then
+        cd "$original_dir"
+    fi
+
+    if [[ "$VERBOSE" == "true" ]]; then
+        printf 'DEBUG: %s exit code = %s\n' "$AGENT_CLI" "$exit_code" >&2
+    fi
+
+    cat "$output_file"
+    rm -f "$output_file"
+    return "$exit_code"
+}
+
 invoke_agent_iteration() {
     local model=$1
     local iteration=$2
@@ -1501,9 +1554,12 @@ invoke_agent_iteration() {
         opencode)
             invoke_opencode_iteration "$model" "$iteration" "$work_dir"
             ;;
+        agy)
+            invoke_agy_iteration "$model" "$iteration" "$work_dir"
+            ;;
         *)
             printf 'Unsupported agent CLI: %s\n' "$AGENT_CLI" >&2
-            printf '%s\n' "Supported agent CLIs: copilot, codex, claude, opencode" >&2
+            printf '%s\n' "Supported agent CLIs: copilot, codex, claude, opencode, agy" >&2
             return 2
             ;;
     esac

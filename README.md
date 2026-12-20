@@ -7,7 +7,7 @@ Autonomous implementation loop for [spec-kit](https://github.com/github/spec-kit
 | Requirement | Why |
 |---|---|
 | [spec-kit](https://github.com/github/spec-kit) (`specify` CLI) >= 0.8.5 | Extension host — provides project structure, task management, and integration metadata used for skills-mode dispatch |
-| [GitHub Copilot CLI](https://docs.github.com/en/copilot), [OpenAI Codex CLI](https://developers.openai.com/codex/cli), [Claude Code](https://docs.claude.com/en/docs/claude-code), or [OpenCode](https://opencode.ai/docs/cli/) | Agent CLI used to execute each iteration (`copilot` is the default) |
+| [GitHub Copilot CLI](https://docs.github.com/en/copilot), [OpenAI Codex CLI](https://developers.openai.com/codex/cli), [Claude Code](https://docs.claude.com/en/docs/claude-code), [OpenCode](https://opencode.ai/docs/cli/), or [Antigravity CLI](https://antigravity.google/docs/cli/headless) | Agent CLI used to execute each iteration (`copilot` is the default) |
 | [Git](https://git-scm.com/) | Version control — Ralph commits completed work units automatically |
 
 Your project must be initialized with `specify init` and have a feature branch checked out with a completed `tasks.md`.
@@ -97,7 +97,7 @@ model: "claude-sonnet-4.6"
 max_iterations: 10
 
 # Path or name of the agent CLI binary
-# Supported: copilot, codex, claude, opencode
+# Supported: copilot, codex, claude, opencode, agy
 agent_cli: "copilot"
 
 # Commit subject policy (optional — omit this block to preserve today's behavior)
@@ -165,6 +165,7 @@ Ralph supports CLI-specific invocation codepaths selected by `agent_cli`.
 | `codex` | `codex exec --json --model ... --sandbox danger-full-access --cd ... -` | Uses Codex non-interactive mode and passes the existing `speckit.ralph.iterate` command text via stdin. |
 | `claude` | `claude -p ... --model ... --dangerously-skip-permissions` | Uses Claude Code print/non-interactive mode. Passes the existing `speckit.ralph.iterate` command text in the prompt (Claude Code has no registered agent to select). `--dangerously-skip-permissions` runs unattended (equivalent to `--permission-mode bypassPermissions`). |
 | `opencode` | `opencode run --model ... --auto --dir ...` | Uses a fresh non-interactive session and sends the iteration command via stdin. Streams text output and preserves the CLI exit status. `--auto` approves permissions unless explicitly denied by OpenCode configuration. |
+| `agy` | `agy -p ... --model ... --dangerously-skip-permissions` | Uses Antigravity CLI headless/print mode in a fresh stateless session with the `speckit.ralph.iterate` command text inlined in the prompt. Streams text output and preserves the CLI exit status. `--dangerously-skip-permissions` auto-approves tool requests for unattended iterations. |
 
 To use Codex:
 
@@ -197,6 +198,18 @@ agent_cli: "opencode"
 Install and authenticate [OpenCode](https://opencode.ai/docs/cli/#run) first. Use a CLI version whose `opencode run --help` includes `--auto` and choose an available `provider/model` ID from `opencode models`; the default Copilot model ID is not an OpenCode model ID. Ralph passes `--auto` for unattended iterations while retaining explicit OpenCode permission denials. Each iteration starts a new process and session without `--continue`, `--session`, or `--attach`. Ralph does not store provider credentials in its configuration.
 
 The same config, `SPECKIT_RALPH_AGENT_CLI`, and `--agent-cli`/`-AgentCli` overrides accept `opencode` or a path to an executable named `opencode`, `opencode.exe`, `opencode.cmd`, or `opencode.bat` (case-insensitive).
+
+To use Antigravity CLI (Gemini):
+
+```yaml
+model: "gemini-4-neon-high"
+max_iterations: 10
+agent_cli: "agy"
+```
+
+Install and authenticate [Antigravity CLI](https://antigravity.google/docs/cli/headless) (`agy` / `agy login`) first, and choose an available model slug from `agy models` (the default Copilot model ID is not an Antigravity CLI model slug). Ralph passes `--dangerously-skip-permissions` so iterations run unattended — only use this in a trusted working directory. Each iteration starts a new process and stateless session without `--continue`, `-c`, or `--conversation`. Ralph does not store Google or provider credentials in its configuration.
+
+The same config, `SPECKIT_RALPH_AGENT_CLI`, and `--agent-cli`/`-AgentCli` overrides accept `agy` or a path to an executable named `agy`, `agy.exe`, `agy.cmd`, or `agy.bat` (case-insensitive).
 
 ### Configuration Precedence
 

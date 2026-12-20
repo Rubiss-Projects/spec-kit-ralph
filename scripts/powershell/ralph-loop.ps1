@@ -1140,6 +1140,7 @@ function Get-AgentCliKind {
         "codex" { return "codex" }
         "claude" { return "claude" }
         "opencode" { return "opencode" }
+        "agy" { return "agy" }
         default { return "unsupported" }
     }
 }
@@ -1576,6 +1577,76 @@ function Invoke-OpenCodeIteration {
     }
 }
 
+function Invoke-AgyIteration {
+    param(
+        [string]$Model,
+        [int]$Iteration,
+        [string]$WorkDir,
+        [switch]$Verbose
+    )
+
+    # Antigravity CLI has no registered speckit.ralph.iterate agent (that's a Copilot mechanism),
+    # so inline the iterate command text into the prompt. Never pass --continue/-c/--conversation
+    # so every iteration runs in a fresh, stateless headless session.
+    $prompt = New-IterationPrompt -Iteration $Iteration -CommitPolicy $commitPolicy
+    $agyArgs = @("-p", $prompt, "--model", $Model, "--dangerously-skip-permissions")
+    if ($Verbose) {
+        Write-Host "DEBUG: AGY iteration $Iteration, model $Model, directory $WorkDir" -ForegroundColor Magenta
+    }
+
+    $prevOutputEncoding = $OutputEncoding
+    $prevConsoleEncoding = [Console]::OutputEncoding
+    $prevErrorActionPreference = $ErrorActionPreference
+    $pushedLocation = $false
+    try {
+        if ($WorkDir -and (Test-Path $WorkDir)) {
+            Push-Location $WorkDir
+            $pushedLocation = $true
+            if ($Verbose) {
+                Write-Host "DEBUG: Changed to $WorkDir" -ForegroundColor Magenta
+            }
+        }
+
+        # Windows PowerShell exposes redirected native stderr as error records.
+        # Capture those records and the CLI status even when the caller uses Stop.
+        $ErrorActionPreference = 'Continue'
+        $PSNativeCommandUseErrorActionPreference = $false
+        $OutputEncoding = [System.Text.Encoding]::UTF8
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+        Write-Host "`n--- Antigravity Agent Output ---" -ForegroundColor DarkCyan
+        $outputLines = @()
+        & $AgentCli @agyArgs 2>&1 | ForEach-Object {
+            $line = if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { $_ }
+            Write-Host $line
+            $outputLines += $line
+        }
+        $output = $outputLines -join "`n"
+        $exitCode = $LASTEXITCODE
+        Write-Host "--- End Agent Output ---`n" -ForegroundColor DarkCyan
+    }
+    catch {
+        $output = "Error invoking agy: $_"
+        $exitCode = 1
+    }
+    finally {
+        $OutputEncoding = $prevOutputEncoding
+        [Console]::OutputEncoding = $prevConsoleEncoding
+        $ErrorActionPreference = $prevErrorActionPreference
+        if ($pushedLocation) {
+            Pop-Location
+        }
+    }
+
+    if ($Verbose) {
+        Write-Host "DEBUG: agy exit code = $exitCode" -ForegroundColor Magenta
+    }
+
+    return @{
+        Output = $output
+        ExitCode = $exitCode
+    }
+}
+
 function Invoke-AgentIteration {
     param(
         [string]$Model,
@@ -1590,9 +1661,10 @@ function Invoke-AgentIteration {
         "codex" { return Invoke-CodexIteration -Model $Model -Iteration $Iteration -WorkDir $WorkDir -Verbose:$Verbose }
         "claude" { return Invoke-ClaudeIteration -Model $Model -Iteration $Iteration -WorkDir $WorkDir -Verbose:$Verbose }
         "opencode" { return Invoke-OpenCodeIteration -Model $Model -Iteration $Iteration -WorkDir $WorkDir -Verbose:$Verbose }
+        "agy" { return Invoke-AgyIteration -Model $Model -Iteration $Iteration -WorkDir $WorkDir -Verbose:$Verbose }
         default {
             Write-Host "Unsupported agent CLI: $AgentCli" -ForegroundColor Red
-            Write-Host "Supported agent CLIs: copilot, codex, claude, opencode" -ForegroundColor Red
+            Write-Host "Supported agent CLIs: copilot, codex, claude, opencode, agy" -ForegroundColor Red
             return @{
                 Output = "Unsupported agent CLI: $AgentCli"
                 ExitCode = 2
