@@ -1565,8 +1565,8 @@ Assert-Equal "rejects similarly named wrapper" "unsupported" (Get-AgentCliKind -
 Assert-Equal "detects agy" "agy" (Get-AgentCliKind -Cli "agy")
 Assert-Equal "detects agy path with spaces" "agy" (Get-AgentCliKind -Cli "/opt/Agent Tools/agy")
 Assert-Equal "detects mixed-case agy exe" "agy" (Get-AgentCliKind -Cli "C:\Agent Tools\AGY.EXE")
-Assert-Equal "detects agy cmd" "agy" (Get-AgentCliKind -Cli "C:\Tools\agy.cmd")
-Assert-Equal "detects agy bat" "agy" (Get-AgentCliKind -Cli "C:\Tools\agy.bat")
+Assert-Equal "rejects agy cmd batch launcher" "unsupported" (Get-AgentCliKind -Cli "C:\Tools\agy.cmd")
+Assert-Equal "rejects agy bat batch launcher" "unsupported" (Get-AgentCliKind -Cli "C:\Tools\agy.bat")
 Assert-Equal "rejects similarly named agy wrapper" "unsupported" (Get-AgentCliKind -Cli "agy-wrapper")
 Assert-Equal "rejects unsupported cli" "unsupported" (Get-AgentCliKind -Cli "my-custom-cli")
 

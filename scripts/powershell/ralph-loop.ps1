@@ -1133,6 +1133,14 @@ function Get-AgentCliKind {
 
     $normalizedCli = $Cli -replace '\\', '/'
     $cliName = [System.IO.Path]::GetFileName($normalizedCli).ToLowerInvariant()
+    # Antigravity CLI passes the full multiline iteration prompt via -p, which exceeds
+    # cmd.exe's 8,191-character limit; accept only native agy / agy.exe binaries.
+    if ($cliName -eq "agy" -or $cliName -eq "agy.exe") {
+        return "agy"
+    }
+    if ($cliName -eq "agy.cmd" -or $cliName -eq "agy.bat") {
+        return "unsupported"
+    }
     $cliName = $cliName -replace '\.(exe|cmd|bat)$', ''
 
     switch ($cliName) {
@@ -1140,7 +1148,6 @@ function Get-AgentCliKind {
         "codex" { return "codex" }
         "claude" { return "claude" }
         "opencode" { return "opencode" }
-        "agy" { return "agy" }
         default { return "unsupported" }
     }
 }

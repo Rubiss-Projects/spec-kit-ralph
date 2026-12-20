@@ -1272,8 +1272,8 @@ assert_eq "rejects similarly named wrapper" "unsupported" "$(get_agent_cli_kind 
 assert_eq "detects agy" "agy" "$(get_agent_cli_kind "agy")"
 assert_eq "detects agy path with spaces" "agy" "$(get_agent_cli_kind "/opt/Agent Tools/agy")"
 assert_eq "detects mixed-case agy exe" "agy" "$(get_agent_cli_kind 'C:\Agent Tools\AGY.EXE')"
-assert_eq "detects agy cmd" "agy" "$(get_agent_cli_kind 'C:\Tools\agy.cmd')"
-assert_eq "detects agy bat" "agy" "$(get_agent_cli_kind 'C:\Tools\agy.bat')"
+assert_eq "rejects agy cmd batch launcher" "unsupported" "$(get_agent_cli_kind 'C:\Tools\agy.cmd')"
+assert_eq "rejects agy bat batch launcher" "unsupported" "$(get_agent_cli_kind 'C:\Tools\agy.bat')"
 assert_eq "rejects similarly named agy wrapper" "unsupported" "$(get_agent_cli_kind "agy-wrapper")"
 assert_eq "rejects unsupported cli" "unsupported" "$(get_agent_cli_kind "my-custom-cli")"
 

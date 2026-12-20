@@ -1125,6 +1125,18 @@ get_agent_cli_kind() {
     cli_name=$(basename "$cli")
     # tr (not ${var,,}) so this works on bash 3.2, the default on macOS
     cli_name=$(printf '%s' "$cli_name" | tr '[:upper:]' '[:lower:]')
+    # Antigravity CLI passes the full multiline iteration prompt via -p, which exceeds
+    # cmd.exe's 8,191-character limit; accept only native agy / agy.exe binaries.
+    case "$cli_name" in
+        agy|agy.exe)
+            echo "agy"
+            return 0
+            ;;
+        agy.cmd|agy.bat)
+            echo "unsupported"
+            return 0
+            ;;
+    esac
     cli_name=${cli_name%.exe}
     cli_name=${cli_name%.cmd}
     cli_name=${cli_name%.bat}
@@ -1134,7 +1146,6 @@ get_agent_cli_kind() {
         codex) echo "codex" ;;
         claude) echo "claude" ;;
         opencode) echo "opencode" ;;
-        agy) echo "agy" ;;
         *) echo "unsupported" ;;
     esac
 }
